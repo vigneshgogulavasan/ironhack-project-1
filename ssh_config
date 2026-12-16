@@ -1,0 +1,17 @@
+Host votingapp-*
+    User ubuntu
+    IdentityFile /home/vignesh/projects/ironhack-project-1/terraform/votingapp-vignesh.pem
+    IdentitiesOnly yes
+    UserKnownHostsFile /home/vignesh/projects/ironhack-project-1/.known_hosts
+    StrictHostKeyChecking accept-new
+ 
+Host votingapp-web
+    HostName 32.196.118.97
+ 
+Host votingapp-worker
+    HostName 10.14.1.129
+    ProxyJump votingapp-web
+ 
+Host votingapp-data
+    HostName 10.14.1.107
+    ProxyJump votingapp-web

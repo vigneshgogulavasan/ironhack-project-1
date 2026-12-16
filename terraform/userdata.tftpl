@@ -1,0 +1,122 @@
+#!/bin/bash
+
+set -euxo pipefail
+
+echo "Starting database server provisioning..."
+
+# ------------------------------------------------
+# 1. Get configuration values
+# ------------------------------------------------
+
+VPC_CIDR="${vpc_cidr}"
+
+# Get the primary private IPv4 address of this EC2
+PRIVATE_IP="$(hostname -I | awk '{print $1}')"
+
+echo "VPC CIDR: $VPC_CIDR"
+echo "Private IP: $PRIVATE_IP"
+
+# ------------------------------------------------
+# 2. Update Ubuntu and install packages
+# ------------------------------------------------
+
+#apt-get update -y
+for attempt in {1..5}; do
+
+    if apt-get update -y; then
+        echo "Package repository update successful!"
+        break
+    fi
+
+    echo "apt-get update failed. Attempt $attempt of 5"
+
+    if [ "$attempt" -eq 5 ]; then
+        echo "ERROR: Unable to update package repositories."
+        exit 1
+    fi
+
+    sleep 15
+
+done
+
+DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    postgresql \
+    postgresql-contrib \
+    redis-server
+
+# ------------------------------------------------
+# 3. Configure Redis
+# ------------------------------------------------
+
+REDIS_CONF="/etc/redis/redis.conf"
+
+# Remove existing bind directives
+sed -i '/^[[:space:]]*bind[[:space:]]/d' "$REDIS_CONF"
+
+# Bind Redis to localhost and private IP only
+echo "bind 127.0.0.1 ::1 $PRIVATE_IP" >> "$REDIS_CONF"
+
+# Keep protected mode enabled
+sed -i '/^[[:space:]]*protected-mode[[:space:]]/d' "$REDIS_CONF"
+
+echo "protected-mode no" >> "$REDIS_CONF"
+
+# ------------------------------------------------
+# 4. Discover PostgreSQL configuration files
+# ------------------------------------------------
+
+PG_HBA_FILE=$(find /etc/postgresql -name pg_hba.conf | sort -V | tail -n 1)
+
+PG_CONF_FILE=$(find /etc/postgresql -name postgresql.conf | sort -V | tail -n 1)
+
+if [[ -z "$PG_HBA_FILE" || -z "$PG_CONF_FILE" ]]; then
+    echo "PostgreSQL configuration files not found!"
+    exit 1
+fi
+
+echo "PostgreSQL HBA: $PG_HBA_FILE"
+echo "PostgreSQL config: $PG_CONF_FILE"
+
+# ------------------------------------------------
+# 5. Configure PostgreSQL listening address
+# ------------------------------------------------
+
+# Remove existing listen_addresses settings
+sed -i '/^[[:space:]]*#*[[:space:]]*listen_addresses[[:space:]]*=/d' "$PG_CONF_FILE"
+
+# Listen on the private interface
+echo "listen_addresses = '$PRIVATE_IP'" >> "$PG_CONF_FILE"
+
+# Ensure password encryption uses SCRAM
+sed -i '/^[[:space:]]*#*[[:space:]]*password_encryption[[:space:]]*=/d' "$PG_CONF_FILE"
+
+echo "password_encryption = 'scram-sha-256'" >> "$PG_CONF_FILE"
+
+# ------------------------------------------------
+# 6. Configure PostgreSQL client authentication
+# ------------------------------------------------
+
+PG_HBA_RULE="host    all    all    $VPC_CIDR    scram-sha-256"
+
+if ! grep -Fqx "$PG_HBA_RULE" "$PG_HBA_FILE"; then
+    echo "$PG_HBA_RULE" >> "$PG_HBA_FILE"
+fi
+
+# ------------------------------------------------
+# 7. Enable and start database services
+# ------------------------------------------------
+
+systemctl enable --now postgresql
+systemctl enable --now redis-server
+
+systemctl restart postgresql
+systemctl restart redis-server
+
+# ------------------------------------------------
+# 8. Verify services
+# ------------------------------------------------
+
+systemctl is-active postgresql
+systemctl is-active redis-server
+
+echo "Database server provisioning completed!"
