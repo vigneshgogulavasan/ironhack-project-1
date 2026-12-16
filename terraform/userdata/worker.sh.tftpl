@@ -1,0 +1,66 @@
+#!/bin/bash
+set -euxo pipefail
+
+exec > >(tee -a /var/log/worker-userdata.log) 2>&1
+
+echo "Starting worker application provisioning..."
+
+# Update packages
+apt-get update -y
+
+apt install -y git dotnet-sdk-10.0
+
+# Verify runtime
+dotnet --list-runtimes
+
+
+# Clone application repository
+APP_DIR="/opt/votingapp"
+
+git clone https://github.com/professordiogodev/ironhack-project-1.git "$APP_DIR"
+
+# 3. Create Python virtual environment
+cd "$APP_DIR/worker"
+
+# Set ownership
+chown -R ubuntu:ubuntu /opt/votingapp/worker
+
+
+# Build and publish application
+cd /opt/votingapp/worker
+
+sudo -u ubuntu dotnet restore Worker.csproj
+
+sudo -u ubuntu dotnet publish Worker.csproj \
+    -c Release \
+    -o /opt/votingapp/worker/publish
+
+
+# Create configuration directory
+mkdir -p /etc/votingapp
+
+# Create environment file
+cat <<'EOF' > /etc/votingapp/workerapp.env
+DB_HOST=${db_host}
+DB_USERNAME=${db_username}
+DB_PASSWORD=${db_password}
+DB_NAME=${db_name}
+REDIS_HOST=${redis_host}
+EOF
+
+chmod 600 /etc/votingapp/workerapp.env
+chown root:root /etc/votingapp/workerapp.env
+
+# Install systemd service
+cat > /etc/systemd/system/worker.service <<'SERVICE_EOF'
+${service_file}
+SERVICE_EOF
+
+# Reload systemd
+systemctl daemon-reload
+
+# Enable and start service
+systemctl enable worker.service
+systemctl restart worker.service
+
+echo "Worker provisioning completed."

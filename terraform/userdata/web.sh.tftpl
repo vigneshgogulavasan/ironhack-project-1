@@ -1,0 +1,52 @@
+#!/bin/bash
+
+set -euxo pipefail
+
+exec > >(tee -a /var/log/web-userdata.log) 2>&1
+
+echo "Starting voting application provisioning..."
+
+# 1. Install required packages
+apt-get update -y
+
+DEBIAN_FRONTEND=noninteractive apt-get install -y \
+    git \
+    python3 \
+    python3-venv
+
+# 2. Clone application repository
+APP_DIR="/opt/votingapp"
+
+git clone https://github.com/professordiogodev/ironhack-project-1.git "$APP_DIR"
+
+# 3. Create Python virtual environment
+cd "$APP_DIR/vote"
+
+python3 -m venv venv
+
+# 4. Install dependencies
+./venv/bin/pip install --upgrade pip
+./venv/bin/pip install -r requirements.txt
+
+# 5. Create application configuration
+mkdir -p /etc/votingapp
+
+cat > /etc/votingapp/votingapp.env <<EOF
+REDIS_HOST="${redis_host}"
+REDIS_PORT="${redis_port}"
+EOF
+
+chmod 600 /etc/votingapp/votingapp.env
+chown root:root /etc/votingapp/votingapp.env
+
+# 6. Configure systemd service
+cat > /etc/systemd/system/vote.service <<'SERVICE_EOF'
+${service_file}
+SERVICE_EOF
+
+# 7. Enable and start application
+systemctl daemon-reload
+systemctl enable vote
+systemctl start vote
+
+echo "Voting application provisioning completed!"
