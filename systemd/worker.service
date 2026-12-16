@@ -1,0 +1,18 @@
+[Unit]
+Description=Worker Application
+After=network.target
+
+[Service]
+Type=simple
+User=ubuntu
+WorkingDirectory=/opt/votingapp/worker/publish
+
+EnvironmentFile=/etc/votingapp/workerapp.env
+
+ExecStart=/usr/bin/dotnet /opt/votingapp/worker/publish/Worker.dll
+
+Restart=always
+RestartSec=5
+
+[Install]
+WantedBy=multi-user.target
