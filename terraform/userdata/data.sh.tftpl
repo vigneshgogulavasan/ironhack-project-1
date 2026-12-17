@@ -33,7 +33,7 @@ echo "Waiting for internet connectivity..."
 
 NETWORK_READY=false
 
-for attempt in {1..15}; do
+for attempt in {1..30}; do
 
     if curl -4 -fsS --connect-timeout 10 \
         http://us-east-1.ec2.archive.ubuntu.com/ubuntu/dists/noble/InRelease \
@@ -45,7 +45,7 @@ for attempt in {1..15}; do
     fi
 
     echo "Network not ready. Attempt $attempt of 15"
-    sleep 10
+    sleep 15
 
 done
 

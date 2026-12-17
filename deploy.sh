@@ -12,4 +12,47 @@
 set -euo pipefail
 cd "$(dirname "$0")"
 
-# ... your deployment goes here
+echo "=== Step 1: Bootstrap S3 bucket ==="
+
+cd terraform/bootstrap
+
+terraform init -input=false
+
+terraform apply \
+  -auto-approve \
+  -input=false
+
+echo "=== Step 2: Retrieve bucket name ==="
+
+BUCKET_NAME=$(terraform output -raw terraform_state_bucket)
+
+cd ..
+
+echo "=== Step 3: Initialize remote backend ==="
+
+if [ -f "terraform.tfstate" ]; then
+    echo "Existing local state detected. Migrating to S3..."
+    echo $BUCKET_NAME
+
+    terraform init \
+      -input=false \
+      -migrate-state \
+      -backend-config="bucket=${BUCKET_NAME}"
+else
+    echo "No local state detected. Initializing S3 backend..."
+
+    terraform init \
+      -input=false \
+      -backend-config="bucket=${BUCKET_NAME}"
+fi
+
+echo "=== Step 4: Deploy infrastructure ==="
+
+terraform plan -out=tfplan
+
+terraform apply -auto-approve tfplan
+
+rm -f tfplan
+
+echo "=== Deployment completed successfully ==="
+
