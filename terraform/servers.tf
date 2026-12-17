@@ -27,20 +27,28 @@ resource "aws_instance" "web" {
   key_name = aws_key_pair.votingapp.key_name
 
   # Execute the user data template
-  user_data = templatefile("${path.module}/userdata/web.sh.tftpl", {
-    redis_host   = aws_instance.data.private_ip
-    redis_port   = 6379
-    service_file = file("${path.module}/../systemd/vote.service")
-  })
+  user_data = <<-EOF
+    ${templatefile("${path.module}/userdata/web.sh.tftpl", {
+      redis_host   = aws_instance.data.private_ip
+      redis_port   = 6379
+      service_file = file("${path.module}/../systemd/vote.service")
+    })}
 
-  tags = {
-    Name = "web-server"
-  }
+    ${templatefile("${path.module}/userdata/result.sh.tftpl", {
+      port = 8080
+      PG_HOST = aws_instance.data.private_ip
+      service_file = file("${path.module}/../systemd/result.service")
+    })}
+  EOF
 
-  # Ensure the internet gateway route exists before EC2 boots
-  depends_on = [
-    aws_route_table_association.public
-  ]
+tags = {
+  Name = "web-server"
+}
+
+# Ensure the internet gateway route exists before EC2 boots
+depends_on = [
+  aws_route_table_association.public
+]
 }
 
 
@@ -63,11 +71,13 @@ resource "aws_instance" "data" {
 
   user_data = templatefile("${path.module}/userdata/data.sh.tftpl", {
     vpc_cidr = aws_vpc.main.cidr_block
-    #    private_ip = aws_instance.data.private_ip
+    db_password = var.db_password
   })
 
   depends_on = [
-    aws_route_table_association.private
+    aws_route_table_association.private,
+    aws_nat_gateway.this
+
   ]
 
   tags = {
@@ -93,19 +103,20 @@ resource "aws_instance" "worker" {
     http_tokens = "required"
   }
 
-  user_data = templatefile( "${path.module}/userdata/worker.sh.tftpl", {
-      db_host     = "db"
-      db_username = "postgres"
-      db_password = "postgres"
-      db_name     = "postgres"
+  user_data = templatefile("${path.module}/userdata/worker.sh.tftpl", {
+    db_host     = aws_instance.data.private_ip
+    db_username = "postgres"
+    db_password = "postgres"
+    db_name     = "postgres"
 
-      redis_host = aws_instance.data.private_ip
-      service_file = file("${path.module}/../systemd/worker.service")
+    redis_host   = aws_instance.data.private_ip
+    service_file = file("${path.module}/../systemd/worker.service")
     }
   )
 
-
-
+  depends_on = [
+    aws_nat_gateway.this
+  ]
 
   tags = {
     Name = "worker-server"

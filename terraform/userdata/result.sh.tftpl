@@ -1,0 +1,30 @@
+set -euxo pipefail
+
+exec > >(tee -a /var/log/result-userdata.log) 2>&1
+
+echo "Starting result application provisioning..."
+
+# Install Node.js and npm
+apt-get update -y
+
+DEBIAN_FRONTEND=noninteractive apt-get install -y nodejs npm
+
+APP_DIR="/opt/votingapp"
+
+cd "$APP_DIR/result"
+
+npm install
+
+cat > /etc/votingapp/votingapp.env <<EOF
+PORT="${port}"
+PG_HOST="${PG_HOST}"
+EOF
+
+cat > /etc/systemd/system/result.service <<'SERVICE_EOF'
+${service_file}
+SERVICE_EOF
+
+# Enable and start service
+systemctl daemon-reload
+systemctl enable result
+systemctl start result

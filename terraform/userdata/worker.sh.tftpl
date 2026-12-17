@@ -8,7 +8,7 @@ echo "Starting worker application provisioning..."
 # Update packages
 apt-get update -y
 
-apt install -y git dotnet-sdk-10.0
+DEBIAN_FRONTEND=noninteractive apt install -y git dotnet-sdk-10.0
 
 # Verify runtime
 dotnet --list-runtimes

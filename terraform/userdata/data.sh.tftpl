@@ -16,28 +16,70 @@ PRIVATE_IP="$(hostname -I | awk '{print $1}')"
 echo "VPC CIDR: $VPC_CIDR"
 echo "Private IP: $PRIVATE_IP"
 
+DB_USER="postgres"
+DB_PASSWORD="${db_password}"
+
+
+if [[ -z "$PRIVATE_IP" || -z "$DB_PASSWORD" ]]; then
+    echo "ERROR: Missing private IP or database password."
+    exit 1
+fi
+
 # ------------------------------------------------
 # 2. Update Ubuntu and install packages
 # ------------------------------------------------
 
-#apt-get update -y
+echo "Waiting for internet connectivity..."
+
+NETWORK_READY=false
+
+for attempt in {1..15}; do
+
+    if curl -4 -fsS --connect-timeout 10 \
+        http://us-east-1.ec2.archive.ubuntu.com/ubuntu/dists/noble/InRelease \
+        -o /dev/null; then
+
+        NETWORK_READY=true
+        echo "Internet connectivity established!"
+        break
+    fi
+
+    echo "Network not ready. Attempt $attempt of 15"
+    sleep 10
+
+done
+
+if [[ "$NETWORK_READY" != true ]]; then
+    echo "ERROR: Internet connectivity unavailable."
+    exit 1
+fi
+
+# Update package repositories
+
+APT_UPDATED=false
+
 for attempt in {1..5}; do
 
-    if apt-get update -y; then
+    if apt-get \
+        -o Acquire::ForceIPv4=true \
+        -o Acquire::Retries=3 \
+        -o APT::Update::Error-Mode=any \
+        update; then
+
+        APT_UPDATED=true
         echo "Package repository update successful!"
         break
     fi
 
-    echo "apt-get update failed. Attempt $attempt of 5"
-
-    if [ "$attempt" -eq 5 ]; then
-        echo "ERROR: Unable to update package repositories."
-        exit 1
-    fi
-
+    echo "APT update failed. Attempt $attempt of 5"
     sleep 15
 
 done
+
+if [[ "$APT_UPDATED" != true ]]; then
+    echo "ERROR: Unable to update package repositories."
+    exit 1
+fi
 
 DEBIAN_FRONTEND=noninteractive apt-get install -y \
     postgresql \
@@ -111,6 +153,18 @@ systemctl enable --now redis-server
 
 systemctl restart postgresql
 systemctl restart redis-server
+
+# Set postgres user password
+echo "Setting PostgreSQL postgres user password..."
+
+sudo -u postgres psql -v ON_ERROR_STOP=1 \
+    -v db_password="$DB_PASSWORD" <<'SQL'
+
+ALTER ROLE postgres WITH PASSWORD :'db_password';
+
+SQL
+
+unset DB_PASSWORD
 
 # ------------------------------------------------
 # 8. Verify services

@@ -27,3 +27,15 @@ variable "my_ip_cidr" {
     error_message = "Must be a valid IPv4 CIDR block (e.g., 10.0.0.0/32)."
   }
 }
+
+
+variable "db_password" {
+  description = "PostgreSQL application database password"
+  type        = string
+  sensitive   = true
+
+  validation {
+    condition     = length(var.db_password) >= 8
+    error_message = "Database password must be at least 16 characters."
+  }
+}
